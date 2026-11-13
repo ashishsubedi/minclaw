@@ -44,13 +44,15 @@
 
 ### 7. Interactive Widgets (`send_widget`)
 - **CLI String vs Array Arguments**: When invoking `send_widget` via the CLI, argument flags like `items` and `actions` are passed as JSON strings rather than native runtime objects. To prevent crashes or raw string interpolation in fallback text and widget builders, ensure JSON strings are parsed before iterating, or use the dedicated helper script:
-  `bun run scripts/send-widget.ts --title="<title>" --body="<body>" [--items="<json>"] [--actions="<json>"]`
-  which normalizes stringified JSON properties and converts `items` into dark-mode HTML natively if needed.
+  `bun run scripts/send-widget.ts --title="<title>" --body="<body>" [--items="<json>"] [--actions="<json>"] [--session="<sessionKey>"]`
+  which normalizes stringified JSON properties and automatically routes to `telegram:${TELEGRAM_OWNER_ID}`.
 - **Action Buttons**: Support interactive commands including `double_remind:<ISO_START>:<TITLE>`, `remind:<MINUTES_BEFORE>:<ISO_START>:<TITLE>`, `job_delete:<JOB_ID>`, `job_run:<JOB_ID>`, `email_seen:<ACCOUNT_ID>_<MSG_ID>`, and `ask:<PROMPT>`.
+- **Bot API 10.4 Widget Fallback & Logging**: When Telegram's server returns `INPUT_MEDIA_WIDGET_NOT_ALLOWED` for native `sendWidget` calls, `telegram.ts` seamlessly falls back to delivering a dark-mode HTML message with native inline buttons while logging a descriptive warning in `daemon.log`.
 
 ### 8. GitHub CLI (`gh`) & Sandboxed Keychain Isolation
 - **macOS Keychain Isolation**: When executing in a sandboxed daemon process, `gh` cannot access credentials stored in the macOS Keychain (`keyring`), causing `The token in default is invalid` or 401 Unauthorized errors even if `gh auth login` succeeded in the host terminal.
 - **Resolution**: Store `oauth_token` directly in `~/.config/gh/hosts.yml` (under `github.com.oauth_token` and `github.com.users.<user>.oauth_token`). This allows `gh` to authenticate cleanly across all subshells and sandboxed tasks.
+
 
 
 ---

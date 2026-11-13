@@ -201,8 +201,12 @@ export function createTelegramAdapter(
             return { messageId: res.message_id, isNativeWidget: true };
           }
         }
-      } catch {
-        // Seamlessly fall back
+      } catch (err: any) {
+        // Seamlessly fall back, but log warning so API rejections (e.g. INPUT_MEDIA_WIDGET_NOT_ALLOWED) are observable
+        const errMsg = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[telegram] Native sendWidget failed for chat ${chatId}: ${errMsg}. Falling back to standard HTML message.`
+        );
       }
     }
 
@@ -248,8 +252,12 @@ export function createTelegramAdapter(
           });
           return;
         }
-      } catch {
+      } catch (err: any) {
         // Fall through to editMessageText if native update fails
+        const errMsg = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[telegram] Native editMessageWidgetData failed for msg ${messageId} in chat ${chatId}: ${errMsg}. Falling back to editMessageText.`
+        );
       }
     }
 
@@ -269,8 +277,12 @@ export function createTelegramAdapter(
           const editOptions: Record<string, any> = {};
           if (replyMarkup) editOptions.reply_markup = replyMarkup;
           await bot.api.editMessageText(chatId, messageId, text, editOptions as any);
-        } catch {}
+        } catch (plainErr: any) {
+          console.warn(`[telegram] editMessageText plain fallback failed: ${plainErr?.message || plainErr}`);
+        }
+        return;
       }
+      console.warn(`[telegram] editMessageText failed for msg ${messageId} in chat ${chatId}: ${errMsg}`);
     }
   }
 

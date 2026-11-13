@@ -279,7 +279,9 @@ async function handleClientMessage(
     }
 
     case "tool_call": {
-      const sessionKey = msg.sessionKey || "voice:macbook";
+      const sessionKey =
+        msg.sessionKey ||
+        (process.env.TELEGRAM_OWNER_ID ? `telegram:${process.env.TELEGRAM_OWNER_ID}` : "voice:macbook");
       clients.set(socket, sessionKey);
       const colonIdx = sessionKey.indexOf(":");
       const toolContext =

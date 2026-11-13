@@ -441,6 +441,8 @@ export const SendWidgetParams = Type.Object({
   ),
   actions: Type.Optional(Type.Array(WidgetActionSchema, { description: "Interactive buttons displayed at the bottom of the widget" })),
   footer: Type.Optional(Type.String({ description: "Optional muted footer note" })),
+  channel: Type.Optional(Type.String({ description: "Target channel (defaults to session channel or 'telegram')" })),
+  recipient: Type.Optional(Type.String({ description: "Target recipient or chat ID (defaults to session sender or owner ID)" })),
 });
 
 export const sendWidgetTool: Tool<typeof SendWidgetParams> = {
@@ -1740,9 +1742,15 @@ export async function executeSendWidget(
   context?: ToolContext
 ): Promise<ToolResult> {
   const fallbackSummary = buildWidgetFallbackSummary(args);
-  const channel = context?.channel;
+  const channel =
+    (args as any).channel ||
+    context?.channel ||
+    (process.env.TELEGRAM_OWNER_ID ? "telegram" : undefined);
+  const recipient =
+    (args as any).recipient ||
+    context?.sender ||
+    process.env.TELEGRAM_OWNER_ID;
   const sender = channel ? getChannelSender(channel) : undefined;
-  const recipient = context?.sender;
 
   if (sender && recipient && typeof (sender as any).sendWidget === "function") {
     try {

@@ -16,6 +16,9 @@ const options = {
   items: { type: "string" as const },
   actions: { type: "string" as const },
   customHtml: { type: "string" as const },
+  session: { type: "string" as const, short: "s" },
+  recipient: { type: "string" as const, short: "r" },
+  channel: { type: "string" as const, short: "c" },
   help: { type: "boolean" as const, short: "h" },
 };
 
@@ -37,6 +40,9 @@ Options:
   --items="<json-string>"  Array of { label, value } or raw key/val
   --actions="<json-str>"   Array of { label, command }
   --customHtml="<html-str>" Custom Telegram HTML body
+  --session="<sessionKey>" Target session key (e.g. 'telegram:1296533242')
+  --recipient="<string>"   Target chat or user ID
+  --channel="<string>"     Target channel (e.g. 'telegram')
 `);
   process.exit(0);
 }
@@ -65,12 +71,20 @@ if (!html && Array.isArray(parsedItems)) {
   html = bodyText ? `${bodyText}\n\n${itemRows}` : itemRows;
 }
 
+const targetSession =
+  values.session ||
+  (values.channel && values.recipient ? `${values.channel}:${values.recipient}` : undefined) ||
+  (process.env.TELEGRAM_OWNER_ID ? `telegram:${process.env.TELEGRAM_OWNER_ID}` : undefined);
+
 const cmdArgs = ["run", "src/cli.ts", "tool", "call", "send_widget"];
+if (targetSession) cmdArgs.push(`--session=${targetSession}`);
 if (values.title) cmdArgs.push(`title=${values.title}`);
 if (values.header) cmdArgs.push(`header=${values.header}`);
 if (values.body) cmdArgs.push(`body=${values.body}`);
 if (html) cmdArgs.push(`customHtml=${html}`);
 if (values.actions) cmdArgs.push(`actions=${typeof values.actions === "string" ? values.actions : JSON.stringify(values.actions)}`);
+if (values.recipient) cmdArgs.push(`recipient=${values.recipient}`);
+if (values.channel) cmdArgs.push(`channel=${values.channel}`);
 
 console.error(`[send-widget] Executing send_widget with sanitized arguments...`);
 const proc = Bun.spawn(["bun", ...cmdArgs], {

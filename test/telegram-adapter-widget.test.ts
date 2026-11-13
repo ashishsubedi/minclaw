@@ -3,10 +3,11 @@ import { createCalendarEvent, applyEventDoubleReminders } from "../src/email/cal
 import { saveEmailAccount, removeEmailAccount } from "../src/email/store.ts";
 import type { EmailAccount } from "../src/email/types.ts";
 import { createTelegramAdapter } from "../src/channels/telegram.ts";
-import { getChannelSender } from "../src/channels/registry.ts";
+import { getChannelSender, registerChannelSender } from "../src/channels/registry.ts";
 import { addJob, listJobs, removeJob } from "../src/scheduler/scheduler.ts";
 import { handleMessage } from "../src/router.ts";
 import type { IncomingMessage } from "../src/channels/types.ts";
+import { executeSendWidget } from "../src/tools.ts";
 
 describe("Calendar Event Popup Reminders", () => {
   const testAcc: EmailAccount = {
@@ -791,5 +792,139 @@ describe("Router send_widget suppression of (no response)", () => {
 
     // We can directly verify through a router turn or verify sendStatus logic
     expect(msg.channel).toBe("telegram");
+  });
+});
+
+describe("executeSendWidget session routing and error logging", () => {
+  it("routes send_widget to Telegram when channel/recipient are specified", async () => {
+    let capturedOptions: any = null;
+    registerChannelSender("telegram", {
+      async sendText() {},
+      async sendFile() {},
+      async sendWidget(opts) {
+        capturedOptions = opts;
+        return { messageId: 8888 };
+      },
+    });
+
+    const res = await executeSendWidget(
+      {
+        title: "Test Briefing",
+        channel: "telegram",
+        recipient: "12345",
+      },
+      undefined
+    );
+
+    expect(res.isError).toBe(false);
+    const firstContent = res.content[0];
+    expect(firstContent && firstContent.type === "text" ? firstContent.text : "").toContain('Widget "Test Briefing" sent to 12345 on telegram');
+    expect(capturedOptions).toBeDefined();
+    expect(capturedOptions.recipient).toBe("12345");
+  });
+
+  it("routes send_widget using TELEGRAM_OWNER_ID fallback when context is missing", async () => {
+    const prevOwner = process.env.TELEGRAM_OWNER_ID;
+    process.env.TELEGRAM_OWNER_ID = "998877";
+    let capturedOptions: any = null;
+    registerChannelSender("telegram", {
+      async sendText() {},
+      async sendFile() {},
+      async sendWidget(opts) {
+        capturedOptions = opts;
+        return { messageId: 8888 };
+      },
+    });
+
+    try {
+      const res = await executeSendWidget(
+        {
+          title: "Test Fallback Owner",
+        },
+        undefined
+      );
+
+      expect(res.isError).toBe(false);
+      expect(capturedOptions).toBeDefined();
+      expect(capturedOptions.recipient).toBe("998877");
+    } finally {
+      process.env.TELEGRAM_OWNER_ID = prevOwner;
+    }
+  });
+
+  it("sendWidgetMessage logs warning and falls back when native sendWidget fails", async () => {
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: any[]) => {
+      warnings.push(args.join(" "));
+      origWarn(...args);
+    };
+
+    let sentMessage = false;
+    const mockTelegramFetch = async (url: any, init: any) => {
+      const u = String(url);
+      if (u.includes("getMe")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            result: { id: 123456, is_bot: true, first_name: "MinClawBot", username: "minclaw_bot" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (u.includes("getUpdates")) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return new Response(JSON.stringify({ ok: true, result: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const method = u.split("/").pop() || "";
+      if (method === "sendWidget") {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error_code: 400,
+            description: "Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED",
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "sendMessage") {
+        sentMessage = true;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            result: { message_id: 5555, chat: { id: 12345 } },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+    };
+
+    const adapter = createTelegramAdapter(
+      { enabled: true, allowFrom: ["12345"] },
+      { client: { fetch: mockTelegramFetch } }
+    );
+
+    try {
+      await adapter.start();
+      const sender = getChannelSender("telegram")!;
+      const res = await sender.sendWidget!({
+        recipient: "12345",
+        html: "<b>test</b>",
+        fallbackText: "<b>test fallback</b>",
+      });
+
+      expect(res.messageId).toBe(5555);
+      expect(sentMessage).toBe(true);
+      expect(warnings.some((w) => w.includes("Native sendWidget failed for chat 12345"))).toBe(true);
+      expect(warnings.some((w) => w.includes("INPUT_MEDIA_WIDGET_NOT_ALLOWED"))).toBe(true);
+    } finally {
+      console.warn = origWarn;
+      await adapter.stop();
+    }
   });
 });
