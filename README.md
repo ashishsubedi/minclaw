@@ -26,7 +26,7 @@ Nakedclaw in Whatsapp
 - **7 CI/CD workflows**, Docker images, 50+ release scripts
 - **451,926 lines of code** across 2,581 files
 
-MinClaw strips all of that away. No Mac app. No web server. No mobile apps. No 32 channel plugins. No Docker. No CI. Just a daemon, a CLI, and two messaging channels. ~3,000 lines of TypeScript.
+MinClaw strips all of that away. No Mac app. No mobile apps. No 32 channel plugins. Just a daemon, a CLI/TUI, a lightweight Web UI, and three messaging channels (WhatsApp, Telegram, Slack) in ~18K lines of TypeScript.
 
 All the good functionality. None of the clothes. Truly naked.
 
