@@ -4,7 +4,6 @@ import * as configLoader from "../src/config.ts";
 import * as piAi from "@mariozechner/pi-ai";
 import * as credentials from "../src/auth/credentials.ts";
 
-const originalGetApiKey = credentials.getApiKeyForProvider;
 const originalSpawn = Bun.spawn;
 
 (Bun as any).spawn = (args: string[], options?: any) => {
@@ -20,12 +19,7 @@ const originalSpawn = Bun.spawn;
 
 mock.module("../src/auth/credentials.ts", () => ({
   ...credentials,
-  getApiKeyForProvider: async (provider: string) => {
-    if (provider.startsWith("primary") || provider.startsWith("fallback")) {
-      return `key-for-${provider}`;
-    }
-    return originalGetApiKey(provider);
-  },
+  getApiKeyForProvider: async (provider: string) => `key-for-${provider}`,
 }));
 
 mock.module("@mariozechner/pi-ai", () => ({
