@@ -12,7 +12,7 @@ import { isNetworkAvailable } from "../network.ts";
  * If no state changes or delegated tasks are found, it skips the LLM call entirely.
  */
 
-type HeartbeatCallback = (prompt: string) => void | Promise<void>;
+type HeartbeatCallback = (prompt: string, signal?: AbortSignal) => void | Promise<void>;
 
 let cronJob: Cron | null = null;
 let isRunning = false;
@@ -35,10 +35,13 @@ export function startHeartbeat(onBeat: HeartbeatCallback): void {
     }
 
     isRunning = true;
+    const controller = new AbortController();
     let timeoutId: any;
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeoutId = setTimeout(() => {
-        reject(new Error("Heartbeat timed out after 240000ms"));
+        const timeoutErr = new Error("Heartbeat timed out after 240000ms");
+        controller.abort(timeoutErr);
+        reject(timeoutErr);
       }, 240_000);
       timeoutId?.unref?.();
     });
@@ -55,9 +58,11 @@ export function startHeartbeat(onBeat: HeartbeatCallback): void {
             console.log("[heartbeat] Network offline (device sleeping or disconnected). Skipping reflex check and LLM call.");
             return;
           }
+          if (controller.signal.aborted) return;
 
           // 1. Run zero-token reflex check with deferred commits
-          const reflex = await runReflexCheck({ deferCommit: true });
+          const reflex = await runReflexCheck({ deferCommit: true, signal: controller.signal });
+          if (controller.signal.aborted) return;
 
           if (!reflex.hasDelta) {
             console.log("[heartbeat] Reflex check: idle (no actionable state changes). Skipping LLM call.");
@@ -66,9 +71,11 @@ export function startHeartbeat(onBeat: HeartbeatCallback): void {
 
           console.log(`[heartbeat] Reflex check: state change detected (${reflex.items.length} items). Invoking agent...`);
           const basePrompt = await loadHeartbeatPrompt();
+          if (controller.signal.aborted) return;
           const enrichedPrompt = `${basePrompt}\n\n## Actionable Reflex Triggers\n${reflex.summary}\n\nTriage these triggers: execute tasks, update Logseq status, or message the user via Telegram if urgent.`;
 
-          await onBeat(enrichedPrompt);
+          await onBeat(enrichedPrompt, controller.signal);
+          if (controller.signal.aborted) return;
           reflex.commit?.();
           console.log("[heartbeat] Reflex state committed successfully.");
         })(),

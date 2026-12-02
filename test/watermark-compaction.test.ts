@@ -261,7 +261,7 @@ describe("Token & Turn Watermark Windowing and Agys Stability", () => {
         {
           provider: "agy",
           apiKey: "agy",
-          model: { id: "gemini-3.8-flash-medium", name: "Gemini Flash Medium", api: "agy" } as any,
+          model: { id: "gemini-4-neon-medium", name: "Gemini 4 Neon Medium", api: "agy" } as any,
         },
       ];
 

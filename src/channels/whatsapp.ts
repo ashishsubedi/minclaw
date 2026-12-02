@@ -13,7 +13,7 @@ import qrcode from "qrcode-terminal";
 import QRCode from "qrcode";
 import type { Attachment, ChannelAdapter, IncomingMessage, ReplyFn } from "./types.ts";
 import type { ChannelConfig } from "../config.ts";
-import { registerChannelSender, detectMediaType } from "./registry.ts";
+import { registerChannelSender, detectMediaType, isSenderAllowed } from "./registry.ts";
 
 let latestQr: string | null = null;
 let latestQrSvg: string | null = null;
@@ -409,12 +409,8 @@ export function createWhatsAppAdapter(
           // Only process if it's sent to self ("Message yourself") or received from an allowed contact.
           if (msg.key.fromMe && !isSelfChat) continue;
 
-          // Check allowlist (self-chat is always allowed)
-          if (
-            !isSelfChat &&
-            config.allowFrom.length > 0 &&
-            !config.allowFrom.some((a) => sender.includes(a.replace("+", "")))
-          ) {
+          // Check allowlist (self-chat is always allowed; empty allowlist denies all other senders)
+          if (!isSelfChat && !isSenderAllowed(config.allowFrom, sender, "whatsapp")) {
             continue;
           }
 

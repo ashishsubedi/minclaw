@@ -65,3 +65,22 @@ export function detectMediaType(filePath: string): "image" | "video" | "audio" |
   if (AUDIO_EXTS.has(ext)) return "audio";
   return "document";
 }
+
+/**
+ * Fail-closed channel allowlist check.
+ * An empty allowlist denies all senders by default to prevent unintended multi-user access.
+ */
+export function isSenderAllowed(
+  allowFrom: readonly string[] | undefined,
+  sender: string,
+  mode: "exact" | "whatsapp" = "exact"
+): boolean {
+  if (!allowFrom || allowFrom.length === 0 || !sender) return false;
+  if (mode === "whatsapp") {
+    return allowFrom.some((a) => {
+      const normalized = a.replace("+", "").trim();
+      return normalized.length > 0 && sender.includes(normalized);
+    });
+  }
+  return allowFrom.includes(sender);
+}

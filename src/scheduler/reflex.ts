@@ -194,7 +194,8 @@ function isMorningBriefingWindow(): boolean {
  * Assigns a 0 to 10 score based on whether the email genuinely requires user attention or interaction.
  */
 export async function classifyEmailBatchWithLLM(
-  emails: EmailMessageSummary[]
+  emails: EmailMessageSummary[],
+  signal?: AbortSignal
 ): Promise<Map<string, EmailScoreResult>> {
   const results = new Map<string, EmailScoreResult>();
   if (emails.length === 0) return results;
@@ -226,7 +227,7 @@ Respond ONLY with a valid JSON array of objects:
 ]`;
 
   try {
-    const rawOutput = await completeFast(JSON.stringify(payload, null, 2), systemPrompt);
+    const rawOutput = await completeFast(JSON.stringify(payload, null, 2), systemPrompt, 1024, signal);
     const jsonMatch = rawOutput.match(/\[\s*\{[\s\S]*\}\s*\]/);
     if (jsonMatch) {
       const parsed = JSON.parse(jsonMatch[0]) as EmailScoreResult[];
@@ -337,7 +338,7 @@ function checkInboxHygieneSuggestion(
  * 3. Gmail Promotions / Forums: Queued until Primary/Updates delta, threshold count (10+), or morning briefing.
  * 4. Scores 7-10 alert immediately, 4-6 hold for morning briefing, 0-3 silently marked seen.
  */
-async function checkEmailDeltas(commits?: Array<() => void>): Promise<ReflexItem[]> {
+async function checkEmailDeltas(commits?: Array<() => void>, signal?: AbortSignal): Promise<ReflexItem[]> {
   const items: ReflexItem[] = [];
   const seenIds = new Set(loadJson<string[]>(SEEN_EMAILS_FILE, []));
   let hasNew = false;
@@ -409,7 +410,7 @@ async function checkEmailDeltas(commits?: Array<() => void>): Promise<ReflexItem
     const toClassify: EmailMessageSummary[] = [...primaryOrUpdates, ...queuedLower];
 
     if (toClassify.length > 0) {
-      const scores = await classifyEmailBatchWithLLM(toClassify);
+      const scores = await classifyEmailBatchWithLLM(toClassify, signal);
 
       for (const msg of toClassify) {
         const key = `${msg.accountId}_${msg.id}`;
@@ -527,14 +528,14 @@ function checkBriefingDue(commits?: Array<() => void>): ReflexItem | null {
 /**
  * Execute the fast reflex gate
  */
-export async function runReflexCheck(options: { deferCommit?: boolean } = {}): Promise<ReflexReport> {
+export async function runReflexCheck(options: { deferCommit?: boolean; signal?: AbortSignal } = {}): Promise<ReflexReport> {
   const deferCommit = options.deferCommit ?? false;
   const commits: Array<() => void> = [];
   const items: ReflexItem[] = [];
 
   const [logseqItems, emailItems] = await Promise.all([
     checkLogseqTasks(deferCommit ? commits : undefined),
-    checkEmailDeltas(deferCommit ? commits : undefined),
+    checkEmailDeltas(deferCommit ? commits : undefined, options.signal),
   ]);
 
   items.push(...logseqItems);

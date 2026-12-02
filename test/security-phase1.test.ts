@@ -214,7 +214,7 @@ describe("Phase 1 Security Hardening", () => {
 
   describe("Agent --sandbox configuration", () => {
     test("buildAgySpawnArgs generates spawn args with --sandbox and expected flags", () => {
-      const args = buildAgySpawnArgs("Test prompt text", "gemini-3.8-flash-medium", "conv-test-999");
+      const args = buildAgySpawnArgs("Test prompt text", "gemini-4-neon-medium", "conv-test-999");
 
       expect(args[0]).toBe("agy");
       expect(args).toContain("--sandbox");
@@ -225,7 +225,7 @@ describe("Phase 1 Security Hardening", () => {
       expect(args).toContain("--output-format");
       expect(args).toContain("stream-json");
       expect(args).toContain("--model");
-      expect(args).toContain("gemini-3.8-flash-medium");
+      expect(args).toContain("gemini-4-neon-medium");
       expect(args).toContain("--conversation");
       expect(args).toContain("conv-test-999");
     });

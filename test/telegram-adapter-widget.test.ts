@@ -3,7 +3,7 @@ import { createCalendarEvent, applyEventDoubleReminders } from "../src/email/cal
 import { saveEmailAccount, removeEmailAccount } from "../src/email/store.ts";
 import type { EmailAccount } from "../src/email/types.ts";
 import { createTelegramAdapter } from "../src/channels/telegram.ts";
-import { getChannelSender, registerChannelSender } from "../src/channels/registry.ts";
+import { getChannelSender, registerChannelSender, isSenderAllowed } from "../src/channels/registry.ts";
 import { addJob, listJobs, removeJob } from "../src/scheduler/scheduler.ts";
 import { handleMessage } from "../src/router.ts";
 import type { IncomingMessage } from "../src/channels/types.ts";
@@ -366,7 +366,7 @@ describe("Telegram Adapter & Interactive Widgets", () => {
     };
 
     const adapter = createTelegramAdapter(
-      { enabled: true, allowFrom: [] },
+      { enabled: true, allowFrom: ["12345"] },
       { client: { fetch: mockTelegramFetch } }
     );
 
@@ -501,7 +501,7 @@ describe("Telegram Adapter & Interactive Widgets", () => {
     };
 
     const adapter = createTelegramAdapter(
-      { enabled: true, allowFrom: [] },
+      { enabled: true, allowFrom: ["12345"] },
       { client: { fetch: mockTelegramFetch } }
     );
 
@@ -597,7 +597,7 @@ describe("Telegram Adapter & Interactive Widgets", () => {
     };
 
     const adapter = createTelegramAdapter(
-      { enabled: true, allowFrom: [] },
+      { enabled: true, allowFrom: ["12345"] },
       { client: { fetch: mockTelegramFetch } }
     );
 
@@ -698,7 +698,7 @@ describe("Telegram Adapter & Interactive Widgets", () => {
     };
 
     const adapter = createTelegramAdapter(
-      { enabled: true, allowFrom: [] },
+      { enabled: true, allowFrom: ["12345"] },
       { client: { fetch: mockTelegramFetch } }
     );
 
@@ -924,6 +924,83 @@ describe("executeSendWidget session routing and error logging", () => {
       expect(warnings.some((w) => w.includes("INPUT_MEDIA_WIDGET_NOT_ALLOWED"))).toBe(true);
     } finally {
       console.warn = origWarn;
+      await adapter.stop();
+    }
+  });
+
+  it("fails closed when allowFrom is empty for messages, callback queries, and shared channel helper", async () => {
+    expect(isSenderAllowed([], "12345")).toBe(false);
+    expect(isSenderAllowed([], "491234567@s.whatsapp.net", "whatsapp")).toBe(false);
+    expect(isSenderAllowed(["", "+"], "491234567@s.whatsapp.net", "whatsapp")).toBe(false);
+    expect(isSenderAllowed(["+491234567"], "491234567@s.whatsapp.net", "whatsapp")).toBe(true);
+    expect(isSenderAllowed(["U123"], "U123")).toBe(true);
+    expect(isSenderAllowed(["U123"], "U999")).toBe(false);
+
+    let capturedAnswerText = "";
+    let messageHandled = false;
+
+    const mockTelegramFetch = async (url: any, init: any) => {
+      const u = String(url);
+      if (u.includes("getMe")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            result: { id: 123456, is_bot: true, first_name: "MinClawBot", username: "minclaw_bot" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (u.includes("getUpdates")) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return new Response(JSON.stringify({ ok: true, result: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (u.includes("answerCallbackQuery")) {
+        const body = JSON.parse(init.body);
+        capturedAnswerText = body.text;
+      }
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    const adapter = createTelegramAdapter(
+      { enabled: true, allowFrom: [] },
+      { client: { fetch: mockTelegramFetch } }
+    );
+    adapter.onMessage(async () => {
+      messageHandled = true;
+    });
+
+    try {
+      await adapter.start();
+
+      await (adapter as any).handleUpdate({
+        update_id: 90,
+        message: {
+          message_id: 9,
+          date: Math.floor(Date.now() / 1000),
+          chat: { id: 12345 },
+          from: { id: 12345, first_name: "Stranger" },
+          text: "Hello",
+        },
+      });
+      expect(messageHandled).toBe(false);
+
+      await (adapter as any).handleUpdate({
+        update_id: 91,
+        callback_query: {
+          id: "cb_unauth_1",
+          data: "job_run:123",
+          from: { id: 12345, first_name: "Stranger" },
+          message: { message_id: 222, chat: { id: 12345 } },
+        },
+      });
+      expect(capturedAnswerText).toBe("Unauthorized");
+    } finally {
       await adapter.stop();
     }
   });

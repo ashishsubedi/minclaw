@@ -119,12 +119,12 @@ export class ACPClient {
 
   /**
    * Obtains or creates an ACP session for the given MinClaw sessionKey.
-   * Ensures the session is explicitly configured with target modelId (defaults to gemini-3.8-flash-medium).
+   * Ensures the session is explicitly configured with target modelId (defaults to gemini-4-neon-medium).
    */
   public async getOrCreateSession(sessionKey: string, modelId?: string): Promise<string> {
     await this.ensureRunning();
 
-    const targetModel = modelId || "gemini-3.8-flash-medium";
+    const targetModel = modelId || "gemini-4-neon-medium";
 
     let sessionId = this.activeSessions.get(sessionKey);
     if (!sessionId) {
@@ -156,8 +156,12 @@ export class ACPClient {
       this.sessionModels.set(sessionId, modelId);
     } catch {
       // Fallback: set via session/set_config_option
-      const baseModel = modelId.includes("flash")
-        ? "gemini-3.8-flash"
+      const baseModel = modelId.includes("neon") || modelId.includes("flash")
+        ? "gemini-4-neon"
+        : modelId.includes("carbon")
+        ? "gemini-4-carbon"
+        : modelId.includes("hydrogen")
+        ? "gemini-4-hydrogen"
         : modelId.includes("argon")
         ? "gemini-4-argon"
         : modelId.includes("opus")
@@ -165,7 +169,9 @@ export class ACPClient {
         : modelId.includes("sonnet")
         ? "claude-sonnet-5-5"
         : modelId;
-      const thoughtLevel = modelId.endsWith("-low") || modelId.includes(":low")
+      const thoughtLevel = modelId.endsWith("-xhigh") || modelId.includes(":xhigh")
+        ? "xhigh"
+        : modelId.endsWith("-low") || modelId.includes(":low")
         ? "low"
         : modelId.endsWith("-high") || modelId.includes(":high")
         ? "high"
@@ -209,20 +215,52 @@ export class ACPClient {
   public async runPrompt(
     sessionId: string,
     promptText: string,
-    callbacks: ACPPromptCallbacks = {}
+    callbacks: ACPPromptCallbacks = {},
+    signal?: AbortSignal
   ): Promise<ACPTurnResult> {
+    if (signal?.aborted) {
+      const reason = signal.reason;
+      throw reason instanceof Error ? reason : new Error(typeof reason === "string" && reason ? reason : "ACP prompt aborted");
+    }
+
     await this.ensureRunning();
 
     return new Promise<ACPTurnResult>((resolve, reject) => {
       const promptId = this.nextId++;
+      let settled = false;
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        this.activeTurns.delete(sessionId);
+        void this.cancel(sessionId);
+        const reason = signal?.reason;
+        reject(reason instanceof Error ? reason : new Error(typeof reason === "string" && reason ? reason : "ACP prompt aborted"));
+      };
+
+      const cleanup = () => {
+        signal?.removeEventListener("abort", onAbort);
+      };
+
+      signal?.addEventListener("abort", onAbort, { once: true });
 
       this.activeTurns.set(sessionId, {
         callbacks,
         accumulatedText: "",
         capturedTools: new Map(),
         toolOrder: [],
-        resolve,
-        reject,
+        resolve: (res) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(res);
+        },
+        reject: (err) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        },
         promptId,
       });
 
@@ -235,6 +273,9 @@ export class ACPClient {
           prompt: [{ type: "text", text: promptText }],
         },
       }).catch((err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
         this.activeTurns.delete(sessionId);
         reject(err);
       });

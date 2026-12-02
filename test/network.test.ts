@@ -51,4 +51,14 @@ describe("Network Pre-flight & ACP Error Filtering", () => {
     const cleaned = cleanAgentResponse(interrupted);
     expect(cleaned).toBe("**Summary:** Task started.");
   });
+
+  it("detects ACP executor and unknown model errors as raw API errors", () => {
+    const execErr = "failed to construct executor: unknown model key MODEL_PLACEHOLDER_M319: model not found";
+    expect(cleanAgentResponse(execErr)).toBe("");
+    expect(isRawApiError(execErr)).toBe(true);
+
+    const cliErr = 'invalid model selection (--model "gemini-3.8-flash-medium" --effort ""): model gemini-3.8-flash-medium is not recognized as a known model or custom model in settings';
+    expect(cleanAgentResponse(cliErr)).toBe("");
+    expect(isRawApiError(cliErr)).toBe(true);
+  });
 });

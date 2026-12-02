@@ -15,14 +15,18 @@ import type { Message } from "@mariozechner/pi-ai";
 
 describe("Antigravity Agent Fallback & System Prompt Integration", () => {
   describe("Model Name Normalization", () => {
-    test("normalizes flash aliases to gemini-3.8-flash variants", () => {
-      expect(normalizeAgyModelName("flash:medium")).toBe("gemini-3.8-flash-medium");
-      expect(normalizeAgyModelName("flash-medium")).toBe("gemini-3.8-flash-medium");
-      expect(normalizeAgyModelName("gemini-flash:medium")).toBe("gemini-3.8-flash-medium");
-      expect(normalizeAgyModelName("flash")).toBe("gemini-3.8-flash-medium");
+    test("normalizes flash and Gemini 4 aliases to gemini-4-neon variants", () => {
+      expect(normalizeAgyModelName("flash:medium")).toBe("gemini-4-neon-medium");
+      expect(normalizeAgyModelName("flash-medium")).toBe("gemini-4-neon-medium");
+      expect(normalizeAgyModelName("gemini-flash:medium")).toBe("gemini-4-neon-medium");
+      expect(normalizeAgyModelName("gemini-3.8-flash-medium")).toBe("gemini-4-neon-medium");
+      expect(normalizeAgyModelName("flash")).toBe("gemini-4-neon-medium");
 
-      expect(normalizeAgyModelName("flash:high")).toBe("gemini-3.8-flash-high");
-      expect(normalizeAgyModelName("flash:low")).toBe("gemini-3.8-flash-low");
+      expect(normalizeAgyModelName("flash:high")).toBe("gemini-4-neon-high");
+      expect(normalizeAgyModelName("flash:low")).toBe("gemini-4-neon-low");
+      expect(normalizeAgyModelName("neon:xhigh")).toBe("gemini-4-neon-xhigh");
+      expect(normalizeAgyModelName("carbon:medium")).toBe("gemini-4-carbon-medium");
+      expect(normalizeAgyModelName("hydrogen:high")).toBe("gemini-4-hydrogen-high");
     });
 
     test("normalizes argon, opus, and sonnet aliases", () => {
@@ -33,7 +37,7 @@ describe("Antigravity Agent Fallback & System Prompt Integration", () => {
     });
 
     test("preserves explicit model ids", () => {
-      expect(normalizeAgyModelName("gemini-3.8-flash-medium")).toBe("gemini-3.8-flash-medium");
+      expect(normalizeAgyModelName("gemini-4-neon-medium")).toBe("gemini-4-neon-medium");
       expect(normalizeAgyModelName("custom-local-model")).toBe("custom-local-model");
     });
   });

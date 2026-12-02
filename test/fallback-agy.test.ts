@@ -98,19 +98,21 @@ mock.module("@mariozechner/pi-ai", () => ({
 
 // Mock loadConfig to ensure fallback chain includes { provider: 'agy', name: 'flash:medium' }
 const baseConfig = configLoader.loadConfig();
+let mockConfigOverride: any = null;
 mock.module("../src/config.ts", () => ({
   ...configLoader,
-  loadConfig: () => ({
-    ...baseConfig,
-    model: {
-      provider: "google",
-      name: "gemini-3.5-flash-lite",
-      fallbacks: [
-        { provider: "google", name: "gemini-3.5-flash" },
-        { provider: "agy", name: "flash:medium" },
-      ],
+  loadConfig: () =>
+    mockConfigOverride ?? {
+      ...baseConfig,
+      model: {
+        provider: "google",
+        name: "gemini-3.5-flash-lite",
+        fallbacks: [
+          { provider: "google", name: "gemini-3.5-flash" },
+          { provider: "agy", name: "flash:medium" },
+        ],
+      },
     },
-  }),
 }));
 
 test("MinClaw falls back to agy with full system prompt, tools delegation, and waits for final response", async () => {
@@ -157,9 +159,9 @@ test("MinClaw falls back to agy with full system prompt, tools delegation, and w
   expect(prompt).toContain("Final Output Delivery: When your tool operations are complete, output your final, concise, helpful response");
   expect(prompt).toContain("List the recent git commits and explain what changed.");
 
-  // Verify model name was normalized from flash:medium -> gemini-3.8-flash-medium
+  // Verify model name was normalized from flash:medium -> gemini-4-neon-medium
   expect(call1.args[3]).toBe("--model");
-  expect(call1.args[4]).toBe("gemini-3.8-flash-medium");
+  expect(call1.args[4]).toBe("gemini-4-neon-medium");
 
   // Verify permission, stream-json format, slash commands disabled, and print timeout flags
   expect(call1.args).toContain("--dangerously-skip-permissions");
@@ -337,5 +339,93 @@ test("Layer 2: runAgent injects explicit checkpoint message into messages at FIR
   expect(statusUpdates).toContain(
     "Progress update: 7 steps completed. Continuing with up to 8 additional steps..."
   );
+});
+
+test("callModelWithFallback aborts immediately on AbortSignal without falling back", async () => {
+  const { callModelWithFallback } = await import("../src/agent.ts");
+  const controller = new AbortController();
+  let calls = 0;
+
+  mockCompleteSimpleHandler = async (_model: any, _context: any, options: any) => {
+    calls++;
+    expect(options.signal).toBe(controller.signal);
+    controller.abort(new Error("completeFast timed out after 30000ms"));
+    throw new Error("Aborted");
+  };
+
+  const models = [
+    {
+      provider: "google",
+      apiKey: "mock-key",
+      model: { id: "gemini-3.5-flash-lite", name: "Flash Lite", api: "google-generative-ai" } as any,
+    },
+    {
+      provider: "google",
+      apiKey: "mock-key",
+      model: { id: "gemini-3.5-flash", name: "Flash", api: "google-generative-ai" } as any,
+    },
+  ];
+
+  await expect(
+    callModelWithFallback(
+      models,
+      { systemPrompt: "Test", messages: [{ role: "user", content: "Hi", timestamp: Date.now() }], tools: [] },
+      { signal: controller.signal },
+      "fast"
+    )
+  ).rejects.toThrow("Aborted");
+
+  expect(calls).toBe(1);
+});
+
+test("completeFast throws and does not spawn agy when no non-agy models are configured", async () => {
+  const { completeFast } = await import("../src/agent.ts");
+  const spawnedCountBefore = spawnedCalls.length;
+  mockConfigOverride = {
+    ...baseConfig,
+    model: {
+      provider: "agy",
+      name: "flash:medium",
+      fallbacks: [],
+    },
+  };
+
+  try {
+    await expect(completeFast("Summarize this", "System")).rejects.toThrow(
+      "completeFast requires at least one non-agy direct model"
+    );
+    expect(spawnedCalls.length).toBe(spawnedCountBefore);
+  } finally {
+    mockConfigOverride = null;
+  }
+});
+
+test("synthesizeFromCapturedTools returns null and does not spawn agy when only agy models are provided", async () => {
+  const { synthesizeFromCapturedTools } = await import("../src/agent.ts");
+  const spawnedCountBefore = spawnedCalls.length;
+
+  const synthesized = await synthesizeFromCapturedTools(
+    {
+      systemPrompt: "You are MinClaw.",
+      messages: [{ role: "user", content: "Status?", timestamp: Date.now() }],
+    },
+    [
+      {
+        name: "run_command",
+        input: { CommandLine: "pwd" },
+        output: "/workspace",
+      },
+    ],
+    [
+      {
+        provider: "agy",
+        apiKey: "agy",
+        model: { id: "gemini-4-neon-medium", name: "Antigravity", api: "openai-completions" } as any,
+      },
+    ]
+  );
+
+  expect(synthesized).toBeNull();
+  expect(spawnedCalls.length).toBe(spawnedCountBefore);
 });
 

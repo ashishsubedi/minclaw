@@ -21,12 +21,12 @@ describe("ACPClient", () => {
 
   it("creates and caches session for a sessionKey and configures model", async () => {
     client = new ACPClient();
-    const sessionId1 = await client.getOrCreateSession("test-key-1", "gemini-3.8-flash-medium");
+    const sessionId1 = await client.getOrCreateSession("test-key-1", "gemini-4-neon-medium");
     expect(typeof sessionId1).toBe("string");
     expect(sessionId1.length).toBeGreaterThan(10);
 
     // Second call returns cached sessionId and applies new model if changed
-    const sessionId2 = await client.getOrCreateSession("test-key-1", "gemini-3.8-flash-high");
+    const sessionId2 = await client.getOrCreateSession("test-key-1", "gemini-4-neon-high");
     expect(sessionId2).toBe(sessionId1);
   }, 15000);
 

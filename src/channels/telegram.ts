@@ -6,6 +6,7 @@ import type { ChannelConfig } from "../config.ts";
 import {
   registerChannelSender,
   detectMediaType,
+  isSenderAllowed,
   type WidgetButtonSpec,
 } from "./registry.ts";
 import {
@@ -409,8 +410,8 @@ export function createTelegramAdapter(
     const { chatId, sender, senderName, answerQuery, ctx } = params;
     const action = resolveCallbackAction(params.action);
 
-    // Check allowlist (empty = allow all)
-    if (config.allowFrom.length > 0 && !config.allowFrom.includes(sender)) {
+    // Check allowlist (fail-closed: empty allowlist denies all senders)
+    if (!isSenderAllowed(config.allowFrom, sender)) {
       await answerQuery("Unauthorized");
       return;
     }
@@ -661,11 +662,8 @@ export function createTelegramAdapter(
       ? `@${ctx.from.username}`
       : String(ctx.from?.id);
 
-    // Check allowlist (empty = allow all)
-    if (
-      config.allowFrom.length > 0 &&
-      !config.allowFrom.includes(sender)
-    ) {
+    // Check allowlist (fail-closed: empty allowlist denies all senders)
+    if (!isSenderAllowed(config.allowFrom, sender)) {
       return;
     }
 

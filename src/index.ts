@@ -129,7 +129,7 @@ async function main() {
   });
 
   // --- Heartbeat ---
-  const heartbeatCallback = async (prompt: string) => {
+  const heartbeatCallback = async (prompt: string, signal?: AbortSignal) => {
     const currentConfig = loadConfig();
     const owner = currentConfig.owner;
     if (!owner?.recipient) {
@@ -142,6 +142,7 @@ async function main() {
       console.warn("[heartbeat] Network offline. Skipping agent execution.");
       return;
     }
+    if (signal?.aborted) return;
 
     clearAgySession(`heartbeat:${owner.recipient}`);
 
@@ -161,7 +162,10 @@ async function main() {
       prompt,
       undefined,
       replyFn,
-      { channel: owner.channel, sender: owner.recipient }
+      { channel: owner.channel, sender: owner.recipient },
+      undefined,
+      undefined,
+      signal
     );
     console.log(`[heartbeat] Agent: ${result.text.slice(0, 200)}`);
 

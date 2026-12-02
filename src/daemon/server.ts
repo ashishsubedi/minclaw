@@ -302,6 +302,7 @@ async function handleClientMessage(
         socket.write(
           encode({
             type: "tool_response",
+            ...(msg.id ? { id: msg.id } : {}),
             tool: msg.tool,
             output: res.content.map((c) => c.text).join("\n"),
             isError: res.isError,
@@ -312,6 +313,7 @@ async function handleClientMessage(
         socket.write(
           encode({
             type: "tool_response",
+            ...(msg.id ? { id: msg.id } : {}),
             tool: msg.tool,
             output: errMsg,
             isError: true,

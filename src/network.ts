@@ -9,7 +9,7 @@ import dns from "node:dns/promises";
  *   ⚠ There was a network issue connecting to the server, please try again.
  */
 export const API_ERROR_REGEX =
-  /⚠\s*(?:API error \(attempt \d+\):[\s\S]*?(?:connection reset by peer|no such host|no route to host|broken pipe|timed? ?out|EOF)|The stream was interrupted\.[^]*?working on\.|There was a network issue connecting to the server[^.]*\.?|API error \(attempt \d+\):[^\n]*)/gi;
+  /⚠\s*(?:API error \(attempt \d+\):[\s\S]*?(?:connection reset by peer|no such host|no route to host|broken pipe|timed? ?out|EOF)|The stream was interrupted\.[^]*?working on\.|There was a network issue connecting to the server[^.]*\.?|API error \(attempt \d+\):[^\n]*)|(?:failed to construct executor:\s*[^\n]+|invalid model selection\s*\([^)]*\):\s*[^\n]+|model\s+\S+\s+is not recognized as a known model[^\n]*)/gi;
 
 /**
  * Checks if active network connectivity is available within a tight timeout (default 2500ms).

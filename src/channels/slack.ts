@@ -1,6 +1,7 @@
 import { App } from "@slack/bolt";
 import type { ChannelAdapter, IncomingMessage, ReplyFn } from "./types.ts";
 import type { ChannelConfig } from "../config.ts";
+import { isSenderAllowed } from "./registry.ts";
 
 export function createSlackAdapter(config: ChannelConfig): ChannelAdapter {
   const botToken = process.env.SLACK_BOT_TOKEN;
@@ -24,8 +25,8 @@ export function createSlackAdapter(config: ChannelConfig): ChannelAdapter {
 
     const sender = message.user || "";
 
-    // Check allowlist
-    if (config.allowFrom.length > 0 && !config.allowFrom.includes(sender)) {
+    // Check allowlist (fail-closed: empty allowlist denies all senders)
+    if (!isSenderAllowed(config.allowFrom, sender)) {
       return;
     }
 

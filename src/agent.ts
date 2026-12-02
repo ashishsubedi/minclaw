@@ -252,25 +252,64 @@ export function normalizeAgyModelName(modelId: string): string {
     trimmed === "flash-medium" ||
     trimmed === "gemini-flash:medium" ||
     trimmed === "gemini-3.8-flash:medium" ||
+    trimmed === "gemini-3.8-flash-medium" ||
+    trimmed === "neon:medium" ||
+    trimmed === "neon-medium" ||
+    trimmed === "neon" ||
     trimmed === "flash"
   ) {
-    return "gemini-3.8-flash-medium";
+    return "gemini-4-neon-medium";
   }
   if (
     trimmed === "flash:high" ||
     trimmed === "flash-high" ||
     trimmed === "gemini-flash:high" ||
-    trimmed === "gemini-3.8-flash:high"
+    trimmed === "gemini-3.8-flash:high" ||
+    trimmed === "gemini-3.8-flash-high" ||
+    trimmed === "neon:high" ||
+    trimmed === "neon-high"
   ) {
-    return "gemini-3.8-flash-high";
+    return "gemini-4-neon-high";
   }
   if (
     trimmed === "flash:low" ||
     trimmed === "flash-low" ||
     trimmed === "gemini-flash:low" ||
-    trimmed === "gemini-3.8-flash:low"
+    trimmed === "gemini-3.8-flash:low" ||
+    trimmed === "gemini-3.8-flash-low" ||
+    trimmed === "neon:low" ||
+    trimmed === "neon-low"
   ) {
-    return "gemini-3.8-flash-low";
+    return "gemini-4-neon-low";
+  }
+  if (
+    trimmed === "flash:xhigh" ||
+    trimmed === "flash-xhigh" ||
+    trimmed === "neon:xhigh" ||
+    trimmed === "neon-xhigh"
+  ) {
+    return "gemini-4-neon-xhigh";
+  }
+  if (trimmed === "carbon:medium" || trimmed === "carbon-medium" || trimmed === "carbon") {
+    return "gemini-4-carbon-medium";
+  }
+  if (trimmed === "carbon:high" || trimmed === "carbon-high") {
+    return "gemini-4-carbon-high";
+  }
+  if (trimmed === "carbon:low" || trimmed === "carbon-low") {
+    return "gemini-4-carbon-low";
+  }
+  if (trimmed === "hydrogen:medium" || trimmed === "hydrogen-medium" || trimmed === "hydrogen") {
+    return "gemini-4-hydrogen-medium";
+  }
+  if (trimmed === "hydrogen:high" || trimmed === "hydrogen-high") {
+    return "gemini-4-hydrogen-high";
+  }
+  if (trimmed === "hydrogen:low" || trimmed === "hydrogen-low") {
+    return "gemini-4-hydrogen-low";
+  }
+  if (trimmed === "hydrogen:xhigh" || trimmed === "hydrogen-xhigh") {
+    return "gemini-4-hydrogen-xhigh";
   }
   if (trimmed === "argon:medium" || trimmed === "argon-medium" || trimmed === "argon") {
     return "gemini-4-argon-medium";
@@ -444,6 +483,16 @@ Operating Directives:
    - List scheduled jobs/reminders: bun run src/cli.ts tool call list_scheduled_jobs
    - Cancel scheduled job: bun run src/cli.ts tool call cancel_scheduled_job id="<job-id>"
    - Queue self-improvement: bun run src/cli.ts tool call queue_self_improvement title="..." description="..." targetType="skill"
+   Code Mode Batching (Multi-Step / Parallel / Filtering via ./src/sdk.ts):
+   - Use single CLI calls above for 1-step tasks.
+   - For multi-step, parallel, or large-output tasks (e.g. briefings combining email + calendar + jobs, or \`webSearch\` + fetching/filtering multiple URLs), run ONE \`bun -e\` script importing \`{ tools }\` from \`./src/sdk.ts\` with \`Promise.all(...)\`, filter/summarize large payloads in JS, and print only the distilled output (or call \`tools.sendWidget(...)\`).
+   - SDK methods (never read \`src/sdk.ts\`):
+     - \`tools.email.listUnread({ limit?, account? })\`, \`tools.email.read({ id, account? })\`, \`tools.email.send({ to, subject, body, from? })\`
+     - \`tools.calendar.listEvents({ limit?, account? })\`, \`tools.calendar.createEvent({ summary, startTime, endTime?, location?, description?, account? })\`
+     - \`tools.webSearch(query, maxResults?)\`, \`tools.webFetch(url, maxSize?)\`, \`tools.searchMemory(query, maxResults?)\`, \`tools.remember(note)\`, \`tools.readFile(path, maxLines?)\`
+     - \`tools.listJobs(args?)\`, \`tools.scheduleReminder({ when, message, mode? })\`, \`tools.cancelJob(id)\`
+     - \`tools.youtube.search(query, limit?)\`, \`tools.youtube.play(query, browser?)\`
+     - \`tools.sendMessage(text)\`, \`tools.sendFile(filePath, caption?)\`, \`tools.sendWidget(widget)\`, \`tools.call(tool, args?)\`
 3. Strict Autonomous Step Budget:
    - Total Tool Execution Limit: You have a hard budget of up to ${budget.hardStop} tool operations for this turn. At ${budget.hardStop} steps, execution is hard-terminated.
    - Phase 1 Checkpoint Target: Aim to solve the task within ${budget.firstPhase} tool steps. At ${budget.firstPhase} tool steps, the agent must begin synthesizing its findings.
@@ -626,6 +675,10 @@ export function buildAgySpawnArgs(
   return spawnArgs;
 }
 
+function getDirectModelsOnly(resolvedModels: ResolvedModel[]): ResolvedModel[] {
+  return resolvedModels.filter((rm) => rm.provider !== "agy");
+}
+
 export async function synthesizeFromCapturedTools(
   context: { systemPrompt: string; messages: Message[] },
   capturedToolCalls: Array<{ name: string; input: unknown; output: string }>,
@@ -673,13 +726,16 @@ export async function synthesizeFromCapturedTools(
     },
   ];
 
-  // Try direct API models first for fast, reliable single-turn synthesis without spawning another agy subprocess
-  const directModels = resolvedModels.filter((rm) => rm.provider !== "agy");
-  const modelsToTry = directModels.length > 0 ? directModels : resolvedModels;
+  // Strictly require direct API models for zero-tool synthesis (never repurpose agy as a raw inference backend)
+  const directModels = getDirectModelsOnly(resolvedModels);
+  if (directModels.length === 0) {
+    debugLog("synthesizeFromCapturedTools skipped: no non-agy direct models available");
+    return null;
+  }
 
   try {
     const res = await callModelWithFallback(
-      modelsToTry,
+      directModels,
       { systemPrompt: context.systemPrompt, messages: synthMessages, tools: [] },
       { maxTokens: 4096 },
       sessionKey,
@@ -704,10 +760,37 @@ export async function synthesizeFromCapturedTools(
   return null;
 }
 
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  const reason = signal.reason;
+  if (reason instanceof Error) throw reason;
+  throw new Error(typeof reason === "string" && reason ? reason : "Operation aborted");
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  throwIfAborted(signal);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      try {
+        throwIfAborted(signal);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    timer?.unref?.();
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export async function callModelWithFallback(
   resolvedModels: ResolvedModel[],
   context: { systemPrompt: string; messages: Message[]; tools: any[]; operationalMemory?: string },
-  options: { temperature?: number; maxTokens?: number },
+  options: { temperature?: number; maxTokens?: number; signal?: AbortSignal },
   sessionKey?: string,
   status?: (text: string) => Promise<void>,
   onChunk?: (chunk: string) => Promise<void> | void
@@ -721,6 +804,7 @@ export async function callModelWithFallback(
   let lastError: Error | null = null;
 
   for (const rm of resolvedModels) {
+    throwIfAborted(options.signal);
     const { model, apiKey } = rm;
     const modelLabel = `${rm.provider}/${model.id}`;
     console.log(`${logPrefix} 🤖 Calling model: ${modelLabel}...`);
@@ -742,61 +826,66 @@ export async function callModelWithFallback(
           let progressUpdateSent = false;
           const capturedToolCalls: Array<{ name: string; input: unknown; output: string }> = [];
 
-          const turnResult = await acpClient.runPrompt(sessionId, promptText, {
-            onChunk: async (chunk) => {
-              if (onChunk) await onChunk(chunk);
-            },
-            onThought: async (_thought) => {
-              if (status) await status("Thinking...");
-            },
-            onToolCall: async (call) => {
-              let displayToolName = call.name;
-              if (call.name === "call_mcp_tool" && call.args?.ToolName) {
-                displayToolName = `mcp:${call.args.ToolName}`;
-              } else if (call.name === "run_command" && call.args?.CommandLine) {
-                const firstWord = String(call.args.CommandLine).trim().split(/\s+/)[0];
-                displayToolName = `run_command (${firstWord})`;
-              } else if ((call.name === "read_file" || call.name === "write_file" || call.name === "edit_file") && call.args?.Path) {
-                const baseName = String(call.args.Path).split("/").pop() || "file";
-                displayToolName = `${call.name} (${baseName})`;
-              }
-              const argsPreview = call.args ? ` ${truncateLog(JSON.stringify(call.args), 1000)}` : "";
-              console.log(`${logPrefix} 🔧 agy acp tool: ${call.name}${argsPreview}`);
-              if (status) await status(`Running tool: ${displayToolName}`);
-            },
-            onToolDone: async (call) => {
-              acpToolStepCount++;
-              const outText = typeof call.output === "string" ? call.output : JSON.stringify(call.output ?? "");
-              const outPreview = outText ? ` → ${truncateLog(outText.trim().replace(/\s+/g, " "), 1000)}` : "";
-              console.log(`${logPrefix} 🛠️ agy acp tool done: ${call.name}${outPreview}`);
-              capturedToolCalls.push({
-                name: call.name,
-                input: (call as any).args || {},
-                output: budgetToolOutput(call.output),
-              });
-
-              if (acpToolStepCount === AGY_FIRST_PHASE_CAP && !progressUpdateSent) {
-                progressUpdateSent = true;
-                const remaining = AGY_HARD_STOP_LIMIT - AGY_FIRST_PHASE_CAP;
-                console.log(`${logPrefix} ⏱️ Progress checkpoint: ${AGY_FIRST_PHASE_CAP} tool steps completed. Steering agy via ACP.`);
-                if (status) {
-                  await status(`Progress update: ${AGY_FIRST_PHASE_CAP} steps completed. Continuing with up to ${remaining} additional steps...`);
+          const turnResult = await acpClient.runPrompt(
+            sessionId,
+            promptText,
+            {
+              onChunk: async (chunk) => {
+                if (onChunk) await onChunk(chunk);
+              },
+              onThought: async (_thought) => {
+                if (status) await status("Thinking...");
+              },
+              onToolCall: async (call) => {
+                let displayToolName = call.name;
+                if (call.name === "call_mcp_tool" && call.args?.ToolName) {
+                  displayToolName = `mcp:${call.args.ToolName}`;
+                } else if (call.name === "run_command" && call.args?.CommandLine) {
+                  const firstWord = String(call.args.CommandLine).trim().split(/\s+/)[0];
+                  displayToolName = `run_command (${firstWord})`;
+                } else if ((call.name === "read_file" || call.name === "write_file" || call.name === "edit_file") && call.args?.Path) {
+                  const baseName = String(call.args.Path).split("/").pop() || "file";
+                  displayToolName = `${call.name} (${baseName})`;
                 }
-                void acpClient.steer(
-                  sessionId,
-                  `[System Notice: Progress Checkpoint]\nYou have completed ${AGY_FIRST_PHASE_CAP} tool operations. You have a budget of up to ${remaining} remaining tool operations for this turn. Please begin converging on your solution, avoid further exploratory retries, and prepare your final synthesized answer.`
-                );
-              }
+                const argsPreview = call.args ? ` ${truncateLog(JSON.stringify(call.args), 1000)}` : "";
+                console.log(`${logPrefix} 🔧 agy acp tool: ${call.name}${argsPreview}`);
+                if (status) await status(`Running tool: ${displayToolName}`);
+              },
+              onToolDone: async (call) => {
+                acpToolStepCount++;
+                const outText = typeof call.output === "string" ? call.output : JSON.stringify(call.output ?? "");
+                const outPreview = outText ? ` → ${truncateLog(outText.trim().replace(/\s+/g, " "), 1000)}` : "";
+                console.log(`${logPrefix} 🛠️ agy acp tool done: ${call.name}${outPreview}`);
+                capturedToolCalls.push({
+                  name: call.name,
+                  input: (call as any).args || {},
+                  output: budgetToolOutput(call.output),
+                });
+
+                if (acpToolStepCount === AGY_FIRST_PHASE_CAP && !progressUpdateSent) {
+                  progressUpdateSent = true;
+                  const remaining = AGY_HARD_STOP_LIMIT - AGY_FIRST_PHASE_CAP;
+                  console.log(`${logPrefix} ⏱️ Progress checkpoint: ${AGY_FIRST_PHASE_CAP} tool steps completed. Steering agy via ACP.`);
+                  if (status) {
+                    await status(`Progress update: ${AGY_FIRST_PHASE_CAP} steps completed. Continuing with up to ${remaining} additional steps...`);
+                  }
+                  void acpClient.steer(
+                    sessionId,
+                    `[System Notice: Progress Checkpoint]\nYou have completed ${AGY_FIRST_PHASE_CAP} tool operations. You have a budget of up to ${remaining} remaining tool operations for this turn. Please begin converging on your solution, avoid further exploratory retries, and prepare your final synthesized answer.`
+                  );
+                }
+              },
             },
-          });
+            options.signal
+          );
 
           if (turnResult.text && turnResult.text.trim()) {
             const cleaned = cleanAgentResponse(turnResult.text);
             if (!cleaned || isRawApiError(turnResult.text)) {
               console.warn(
-                `${logPrefix} ⚠️ agy acp model ${model.id} returned only raw API errors / network socket failures. Falling back.`
+                `${logPrefix} ⚠️ agy acp model ${model.id} returned raw API/executor error: ${turnResult.text.slice(0, 200)}`
               );
-              throw new Error(`agy acp returned only raw API errors: ${turnResult.text.slice(0, 200)}`);
+              throw new Error(`agy acp returned raw API/executor error: ${turnResult.text.slice(0, 200)}`);
             }
 
             console.log(`${logPrefix} ⚡ agy acp model ${model.id} completed`);
@@ -815,12 +904,20 @@ export async function callModelWithFallback(
             };
           }
         } catch (acpErr: any) {
+          if (options.signal?.aborted) {
+            throw acpErr;
+          }
+          try {
+            getGlobalAcpClient().clearSession(sessionKey || "default");
+          } catch {}
+          console.warn(`${logPrefix} ⚠️ ACP execution failed (${acpErr.message}), falling back to legacy agy CLI`);
           debugLog(`ACP execution failed, falling back to legacy agy CLI spawn: ${acpErr.message}`);
         }
       }
 
       // 2. Fall back to legacy printmode if ACP fails or is disabled
       for (let agyAttempt = 0; agyAttempt <= 1; agyAttempt++) {
+        throwIfAborted(options.signal);
         const attemptLabel = agyAttempt > 0 ? ` (retry ${agyAttempt})` : "";
         console.log(`${logPrefix} ⚙️ Invoking agy CLI with model ${model.id}...${attemptLabel}`);
         debugLog(`Invoking agy CLI with model ${model.id}... (attempt ${agyAttempt})`);
@@ -836,6 +933,12 @@ export async function callModelWithFallback(
             stderr: "pipe",
           });
           activeAgyProcesses.add(proc);
+          const onAbortSpawn = () => {
+            try {
+              proc.kill("SIGTERM");
+            } catch {}
+          };
+          options.signal?.addEventListener("abort", onAbortSpawn, { once: true });
 
           try {
             const stderrPromise = new Response(proc.stderr).text();
@@ -1088,17 +1191,21 @@ export async function callModelWithFallback(
               agyToolCalls: capturedToolCalls,
             };
           } finally {
+            options.signal?.removeEventListener("abort", onAbortSpawn);
             activeAgyProcesses.delete(proc);
           }
         } catch (err) {
           lastError = err as Error;
           if (sessionKey) agySessions.delete(sessionKey);
+          if (options.signal?.aborted) {
+            throw lastError;
+          }
           if (agyAttempt === 0 && isTransientAgyError(lastError)) {
             console.warn(
               `${logPrefix} 🔄 Transient agy connection drop (${lastError.message}). Resetting session socket and retrying turn...`
             );
             debugLog(`Transient agy connection drop: ${lastError.message}. Retrying...`);
-            await new Promise((r) => setTimeout(r, 1000));
+            await sleepWithSignal(1000, options.signal);
             continue;
           }
           console.warn(`${logPrefix} ⚠️ agy model ${model.id} failed: ${lastError.message}`);
@@ -1110,6 +1217,7 @@ export async function callModelWithFallback(
     }
 
     for (let attempt = 0; attempt <= 2; attempt++) {
+      throwIfAborted(options.signal);
       const modelStart = Date.now();
       try {
         const res = await completeSimple(model, context, {
@@ -1145,7 +1253,7 @@ export async function callModelWithFallback(
             const delay = (attempt + 1) * 1200;
             console.log(`${logPrefix} ⏳ Transient error on ${modelLabel}, retrying in ${delay}ms (attempt ${attempt + 2}/3)...`);
             debugLog(`Transient error on ${model.id} (${res.errorMessage.slice(0, 80)}...), retrying in ${delay}ms...`);
-            await new Promise((r) => setTimeout(r, delay));
+            await sleepWithSignal(delay, options.signal);
             continue;
           }
 
@@ -1163,6 +1271,9 @@ export async function callModelWithFallback(
         return { response: res, successfulConfig: rm };
       } catch (err) {
         lastError = err as Error;
+        if (options.signal?.aborted) {
+          throw lastError;
+        }
         const duration = ((Date.now() - modelStart) / 1000).toFixed(1);
         const isBillingDepleted =
           lastError.message.includes("402") ||
@@ -1181,7 +1292,7 @@ export async function callModelWithFallback(
           const delay = (attempt + 1) * 1200;
           console.log(`${logPrefix} ⏳ Transient error on ${modelLabel} (${duration}s), retrying in ${delay}ms (attempt ${attempt + 2}/3)...`);
           debugLog(`Transient error on ${model.id}, retrying in ${delay}ms...`);
-          await new Promise((r) => setTimeout(r, delay));
+          await sleepWithSignal(delay, options.signal);
           continue;
         }
 
@@ -1204,20 +1315,37 @@ export async function callModelWithFallback(
 export async function completeFast(
   prompt: string,
   systemPrompt = "",
-  maxTokens = 1024
+  maxTokens = 1024,
+  signal?: AbortSignal
 ): Promise<string> {
+  throwIfAborted(signal);
   const config = loadConfig();
   const resolvedModels = await resolveModels(config);
   if (resolvedModels.length === 0 || !resolvedModels[0]) {
     throw new Error("No valid models could be resolved (check config and API keys).");
   }
 
-  const nonAgyModels = resolvedModels.filter((rm) => rm.provider !== "agy");
-  const modelsToUse = nonAgyModels.length > 0 ? nonAgyModels : resolvedModels;
+  const nonAgyModels = getDirectModelsOnly(resolvedModels);
+  if (nonAgyModels.length === 0) {
+    throw new Error(
+      "completeFast requires at least one non-agy direct model (agy cannot be used as a zero-tool inference backend)."
+    );
+  }
+  const modelsToUse = nonAgyModels;
+
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    signal.addEventListener("abort", onExternalAbort, { once: true });
+  }
 
   let timer: any;
   const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("completeFast timed out after 30000ms")), 30_000);
+    timer = setTimeout(() => {
+      const timeoutErr = new Error("completeFast timed out after 30000ms");
+      controller.abort(timeoutErr);
+      reject(timeoutErr);
+    }, 30_000);
     timer?.unref?.();
   });
 
@@ -1230,7 +1358,7 @@ export async function completeFast(
           messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() }],
           tools: [],
         },
-        { temperature: 0.1, maxTokens },
+        { temperature: 0.1, maxTokens, signal: controller.signal },
         "fast"
       ),
       timeoutPromise,
@@ -1246,6 +1374,9 @@ export async function completeFast(
     return "";
   } finally {
     clearTimeout(timer);
+    if (signal) {
+      signal.removeEventListener("abort", onExternalAbort);
+    }
   }
 }
 
@@ -1256,7 +1387,8 @@ export async function runAgent(
   reply?: (text: string) => Promise<void>,
   toolContextOverride?: { channel: string; sender: string },
   status?: (text: string) => Promise<void>,
-  onChunk?: (chunk: string) => Promise<void> | void
+  onChunk?: (chunk: string) => Promise<void> | void,
+  signal?: AbortSignal
 ): Promise<AgentResponse> {
   const colonIdx = sessionKey.indexOf(":");
   const toolContext: ToolContext | undefined = toolContextOverride
@@ -1339,6 +1471,7 @@ export async function runAgent(
   let progressUpdateSent = false;
 
   for (let i = 0; i < HARD_STOP_CAP; i++) {
+    throwIfAborted(signal);
     if (i > 0) {
       console.log(`${logPrefix} ── Turn iteration ${i + 1}/${HARD_STOP_CAP} ──`);
     }
@@ -1366,7 +1499,8 @@ export async function runAgent(
       { systemPrompt, messages, tools: allTools },
       { 
         maxTokens: 4096, 
-        temperature: primary.model.reasoning ? undefined : 0.7 
+        temperature: primary.model.reasoning ? undefined : 0.7,
+        signal,
       },
       sessionKey,
       status,
@@ -1520,27 +1654,32 @@ export async function runAgent(
     timestamp: Date.now(),
   });
 
-  try {
-    const finalCall = await callModelWithFallback(
-      resolvedModels,
-      { systemPrompt, messages, tools: [] },
-      { maxTokens: 4096 },
-      sessionKey,
-      status
-    );
-    if (finalCall.response.role === "assistant") {
-      const text = Array.isArray(finalCall.response.content)
-        ? finalCall.response.content
-            .filter((b) => b.type === "text")
-            .map((b) => ("text" in b ? b.text : ""))
-            .join("\n")
-        : String(finalCall.response.content);
-      if (text.trim()) {
-        return { text: text.trim(), toolCalls: toolCallLog.length > 0 ? toolCallLog : undefined, usage: lastUsage };
+  const directModels = getDirectModelsOnly(resolvedModels);
+  if (directModels.length > 0) {
+    try {
+      const finalCall = await callModelWithFallback(
+        directModels,
+        { systemPrompt, messages, tools: [] },
+        { maxTokens: 4096 },
+        sessionKey,
+        status
+      );
+      if (finalCall.response.role === "assistant") {
+        const text = Array.isArray(finalCall.response.content)
+          ? finalCall.response.content
+              .filter((b) => b.type === "text")
+              .map((b) => ("text" in b ? b.text : ""))
+              .join("\n")
+          : String(finalCall.response.content);
+        if (text.trim()) {
+          return { text: text.trim(), toolCalls: toolCallLog.length > 0 ? toolCallLog : undefined, usage: lastUsage };
+        }
       }
+    } catch (err: any) {
+      debugLog(`Final synthesis call failed: ${err.message}`);
     }
-  } catch (err: any) {
-    debugLog(`Final synthesis call failed: ${err.message}`);
+  } else {
+    debugLog("Final hard-stop synthesis skipped: no non-agy direct models available");
   }
 
   return {

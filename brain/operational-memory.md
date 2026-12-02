@@ -43,9 +43,9 @@
 - **Cancellation**: Use `bun run src/cli.ts tool call cancel_scheduled_job id="<job-id>"`.
 
 ### 7. Interactive Widgets (`send_widget`)
-- **CLI String vs Array Arguments**: When invoking `send_widget` via the CLI, argument flags like `items` and `actions` are passed as JSON strings rather than native runtime objects. To prevent crashes or raw string interpolation in fallback text and widget builders, ensure JSON strings are parsed before iterating, or use the dedicated helper script:
+- **CLI String vs Array Arguments**: When invoking `send_widget` via the CLI, argument flags like `items` and `actions` are passed as JSON strings rather than native runtime objects. In `telegram-format.ts`, `spec.actions.map` expects an array and throws a `TypeError` if `actions` is a raw string. When dispatching widgets from CLI/scripts without parsed array support, use the dedicated helper script:
   `bun run scripts/send-widget.ts --title="<title>" --body="<body>" [--items="<json>"] [--actions="<json>"] [--session="<sessionKey>"]`
-  which normalizes stringified JSON properties and automatically routes to `telegram:${TELEGRAM_OWNER_ID}`.
+  which safely parses stringified JSON or delimited strings, normalizes items/actions into standard arrays with `{ label, action, url? }`, and automatically routes to `telegram:${TELEGRAM_OWNER_ID}`.
 - **Action Buttons**: Support interactive commands including `double_remind:<ISO_START>:<TITLE>`, `remind:<MINUTES_BEFORE>:<ISO_START>:<TITLE>`, `job_delete:<JOB_ID>`, `job_run:<JOB_ID>`, `email_seen:<ACCOUNT_ID>_<MSG_ID>`, and `ask:<PROMPT>`.
 - **Bot API 10.4 Widget Fallback & Logging**: When Telegram's server returns `INPUT_MEDIA_WIDGET_NOT_ALLOWED` for native `sendWidget` calls, `telegram.ts` seamlessly falls back to delivering a dark-mode HTML message with native inline buttons while logging a descriptive warning in `daemon.log`.
 
@@ -75,6 +75,11 @@
 ### 4. macOS Sandbox & Permissions Nuances
 - Automated scripts accessing Calendar, Contacts, Microphone, or System Events (via AppleScript) require macOS TCC (Transparency, Consent, and Control) permissions.
 - If an AppleScript call fails with execution error -1743 (not authorized to send Apple events), alert the user to grant permission in macOS System Settings > Privacy & Security > Automation.
+
+### 5. Cross-Platform CI & Test Runner Isolation
+- macOS-dependent test suites (Swift voice companion `voice-extension.test.ts`, Touch ID `security-phase2.test.ts`, Kokoro server IPC `security-phase3.test.ts`) require Apple frameworks and hardware.
+- On Linux runners (such as GitHub Actions `ubuntu-latest`), running bare `bun test` causes immediate failures.
+- Scaffolding test runner `scripts/run-ci-tests.ts` automatically detects `process.platform` and filters out macOS-only test suites on Linux environments while running the full suite on macOS.
 
 ---
 
