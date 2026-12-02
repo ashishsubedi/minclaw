@@ -25,10 +25,16 @@ if (!isDarwin) {
   console.log(`Skipping macOS-dependent test suite(s) on Linux/CI: ${Array.from(MAC_ONLY_TESTS).join(", ")}`);
 }
 
-const args = ["test", ...testsToRun.map((file) => join("test", file))];
-const res = spawnSync("bun", args, {
-  cwd: rootDir,
-  stdio: "inherit",
-});
+// Run each suite in a fresh process: top-level mock.module()/Bun.spawn overrides
+// in the fallback suites otherwise leak into unrelated files on Linux.
+let hasFailures = false;
+for (const file of testsToRun) {
+  console.log(`\n▶ ${file}`);
+  const res = spawnSync("bun", ["test", join("test", file)], {
+    cwd: rootDir,
+    stdio: "inherit",
+  });
+  if (res.status !== 0) hasFailures = true;
+}
 
-process.exit(res.status ?? 0);
+process.exit(hasFailures ? 1 : 0);

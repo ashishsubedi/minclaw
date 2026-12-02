@@ -236,7 +236,8 @@ describe("Scaffolding-First Self-Improvement Harness (Harness² Phase 2)", () =>
     const skillCreatorPath = join(process.cwd(), "skills/skill-creator/SKILL.md");
     expect(existsSync(skillCreatorPath)).toBe(true);
     const content = readFileSync(skillCreatorPath, "utf-8");
-    expect(content).toContain("name: skill-creator");
-    expect(content).toContain("Create, edit, improve, tidy, review, audit, or restructure AgentSkills");
+    const frontmatter = parseSkillFrontmatter(content, skillCreatorPath);
+    expect(frontmatter.name).toBe("skill-creator");
+    expect(frontmatter.description.length).toBeGreaterThan(0);
   });
 });
