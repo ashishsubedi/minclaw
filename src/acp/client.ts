@@ -30,6 +30,16 @@ export interface ACPTurnResult {
   stopReason?: string;
 }
 
+export function buildAcpSpawnArgs(binaryPath: string = "agy"): string[] {
+  return [
+    binaryPath,
+    "acp",
+    "--stdio",
+    "--dangerously-skip-permissions",
+    "--disable-telemetry",
+  ];
+}
+
 export class ACPClient {
   private proc: any = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -78,12 +88,7 @@ export class ACPClient {
 
     this.initPromise = (async () => {
       try {
-        const spawnArgs = [
-          this.binaryPath,
-          "acp",
-          "--stdio",
-          "--dangerously-skip-permissions",
-        ];
+        const spawnArgs = buildAcpSpawnArgs(this.binaryPath);
 
         this.proc = Bun.spawn(spawnArgs, {
           cwd: process.cwd(),

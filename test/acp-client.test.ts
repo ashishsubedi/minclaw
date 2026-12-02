@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "bun:test";
-import { ACPClient } from "../src/acp/client.ts";
+import { ACPClient, buildAcpSpawnArgs } from "../src/acp/client.ts";
 
 describe("ACPClient", () => {
   let client: ACPClient | null = null;
@@ -9,6 +9,17 @@ describe("ACPClient", () => {
       client.teardown();
       client = null;
     }
+  });
+
+  it("includes --disable-telemetry in ACP spawn args", () => {
+    const args = buildAcpSpawnArgs("agy");
+    expect(args).toEqual([
+      "agy",
+      "acp",
+      "--stdio",
+      "--dangerously-skip-permissions",
+      "--disable-telemetry",
+    ]);
   });
 
   it("spawns agy acp and completes initialize handshake", async () => {
